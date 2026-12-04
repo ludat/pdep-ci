@@ -41,29 +41,50 @@ subjects:
     name: trigger-webhook
 
 ---
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+apiVersion: gateway.networking.k8s.io/v1
+kind: ListenerSet
 metadata:
   name: pdep-ci-webhook
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    acme.cert-manager.io/http01-parentreffallback: "true"
 spec:
-  ingressClassName: nginx
+  parentRef:
+    name: public
+    namespace: agentgateway-system
+  listeners:
+    - name: https
+      port: 443
+      protocol: HTTPS
+      hostname: pdep-ci.webhook.ludat.io
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: pdep-ci-webhook-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: pdep-ci-webhook
+spec:
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: ListenerSet
+      name: pdep-ci-webhook
+      sectionName: https
+  hostnames:
+    - pdep-ci.webhook.ludat.io
   rules:
-    - host: pdep-ci.webhook.ludat.io
-      http:
-        paths:
-          - path: /push
-            pathType: Exact
-            backend:
-              service:
-                name: github-webhook-eventsource-svc
-                port:
-                  number: 12000
-  tls:
-    - hosts:
-        - pdep-ci.webhook.ludat.io
-      secretName: pdep-ci-webhook-tls
+    - matches:
+        - path:
+            type: Exact
+            value: /push
+      backendRefs:
+        - name: github-webhook-eventsource-svc
+          port: 12000
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: EventBus
